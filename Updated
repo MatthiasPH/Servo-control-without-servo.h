@@ -1,0 +1,169 @@
+// ===============================
+// SERVO CONFIGURATION (STRUCT)
+// ===============================
+// This profile holds all the data for a single servo
+struct MyServo {
+    int pin;
+    bool is360;             // true = 360 continuous, false = 180 positional
+    int currentPulse;       // Current PWM pulse in microseconds
+    int targetPulse;        // Used for smoothing 180s
+    unsigned long stopTime; // Used for timed 360 spins (0 = run forever)
+};
+
+// Define your setup here! Add as many as you want, on any pin.
+const int NUM_SERVOS = 7;
+MyServo servos[NUM_SERVOS] = {
+    {2,  false, 950,  950,  0}, // 180 servo on D2
+    {3,  false, 950,  950,  0}, // 180 servo on D3
+    {4,  true,  1500, 1500, 0}, // 360 servo on D4
+    {5,  true,  1500, 1500, 0}, // 360 servo on D5
+    {A0, true,  1500, 1500, 0}, // 360 servo on Analog 0
+    {A3, true,  1500, 1500, 0}, // 360 servo on Analog 3
+    {9,  true,  1500, 1500, 0}  // 360 servo on Digital 9
+};
+
+// ===============================
+// TIMING
+// ===============================
+unsigned long lastFrame = 0;
+unsigned long lastUpdate = 0;
+
+void setup()
+{
+    // Initialize all configured servo pins as OUTPUT
+    for (int i = 0; i < NUM_SERVOS; i++)
+    {
+        pinMode(servos[i].pin, OUTPUT);
+    }
+    //spinServo360Timed(A3, 70, 500);
+    moveServo180(2,90);
+}
+
+void loop()
+{
+    unsigned long nowMicros = micros();
+    unsigned long nowMillis = millis();
+
+    // 1. Check if any timed 360 servos need to stop
+    checkTimers(nowMillis);
+
+    // 2. Smoothly update 180 servo targets every 15ms
+    if (nowMicros - lastUpdate >= 15000)
+    {
+        lastUpdate = nowMicros;
+        update180();
+    }
+
+    // 3. Refresh PWM frame every 20ms (50Hz)
+    if (nowMicros - lastFrame >= 20000)
+    {
+        lastFrame = nowMicros;
+        sendPulses();
+    }
+    
+    // --- YOUR OTHER CODE GOES HERE ---
+    // You can run DC motors here without delay blocking them!
+}
+
+// ===============================
+// PWM OUTPUT (Simultaneous Non-Blocking)
+// ===============================
+void sendPulses()
+{
+    unsigned long start = micros();
+    int activePins = 0;
+    bool state[NUM_SERVOS];
+
+    // Turn all servo pins HIGH at the same time
+    for (int i = 0; i < NUM_SERVOS; i++)
+    {
+        digitalWrite(servos[i].pin, HIGH);
+        state[i] = true;
+        activePins++;
+    }
+
+    // Drop pins LOW individually as their specific timers expire
+    while (activePins > 0)
+    {
+        unsigned long elapsed = micros() - start;
+        for (int i = 0; i < NUM_SERVOS; i++)
+        {
+            if (state[i] && elapsed >= servos[i].currentPulse)
+            {
+                digitalWrite(servos[i].pin, LOW);
+                state[i] = false;
+                activePins--;
+            }
+        }
+    }
+}
+
+// ===============================
+// 180° CONTROL
+// ===============================
+void moveServo180(int pin, float angle)
+{
+    angle = constrain(angle, 0, 90);
+    
+    for (int i = 0; i < NUM_SERVOS; i++) {
+        if (servos[i].pin == pin && !servos[i].is360) {
+            servos[i].targetPulse = map(angle, 0, 90, 950, 1950);
+            break;
+        }
+    }
+}
+
+void update180()
+{
+    for (int i = 0; i < NUM_SERVOS; i++) {
+        if (!servos[i].is360) {
+            if (abs(servos[i].currentPulse - servos[i].targetPulse) > 2) {
+                servos[i].currentPulse += (servos[i].targetPulse > servos[i].currentPulse) ? 10 : -10;
+            }
+        }
+    }
+}
+
+// ===============================
+// 360° CONTROL
+// ===============================
+// Spin continuously until told otherwise
+void spinServo360(int pin, int speed)
+{
+    speed = constrain(speed, -100, 100);
+    
+    for (int i = 0; i < NUM_SERVOS; i++) {
+        if (servos[i].pin == pin && servos[i].is360) {
+            servos[i].currentPulse = 1500 + (speed * 8);
+            servos[i].stopTime = 0; // Clear any existing timer
+            break;
+        }
+    }
+}
+
+// Spin for a specific duration in milliseconds, then stop
+void spinServo360Timed(int pin, int speed, unsigned long durationMs)
+{
+    speed = constrain(speed, -100, 100);
+    
+    for (int i = 0; i < NUM_SERVOS; i++) {
+        if (servos[i].pin == pin && servos[i].is360) {
+            servos[i].currentPulse = 1500 + (speed * 8);
+            servos[i].stopTime = millis() + durationMs; // Set stop time
+            break;
+        }
+    }
+}
+
+// Continuously checks if timed servos need to shut off
+void checkTimers(unsigned long currentMillis)
+{
+    for (int i = 0; i < NUM_SERVOS; i++) {
+        if (servos[i].is360 && servos[i].stopTime > 0) {
+            if (currentMillis >= servos[i].stopTime) {
+                servos[i].currentPulse = 1500; // Stop motor
+                servos[i].stopTime = 0;        // Reset timer
+            }
+        }
+    }
+}
