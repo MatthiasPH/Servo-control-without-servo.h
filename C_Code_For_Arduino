@@ -1,0 +1,145 @@
+
+// ===============================
+// 4 SERVO SYSTEM (ROBUST VERSION)
+// 2x 180° + 2x 360°
+// Uses real 50Hz pulse scheduling
+// ===============================
+
+const int servoPins[4] = {2, 3, 4, 5};
+
+// -------------------------------
+// timing
+// -------------------------------
+unsigned long lastFrame = 0;
+
+// -------------------------------
+// pulse widths (µs)
+// -------------------------------
+int pulse[4] = {950, 950, 1500, 1500};
+
+// -------------------------------
+// 180° targets (store angle)
+// -------------------------------
+float targetAngle[2] = {0, 0};
+
+// -------------------------------
+// 360° speeds
+// -------------------------------
+int speed360[2] = {0, 0};
+
+// ==================================================
+// SETUP
+// ==================================================
+void setup()
+{
+    for (int i = 0; i < 4; i++)
+        pinMode(servoPins[i], OUTPUT);
+      delay(1000);
+      moveServo180(0, 0);
+      delay(1000);
+      moveServo180(0, 90);
+}
+
+// ==================================================
+// MAIN LOOP (50Hz servo engine)
+// ==================================================
+void loop()
+{
+    unsigned long now = micros();
+
+    // 50Hz frame (20ms = 20000µs)
+    if (now - lastFrame >= 20000)
+    {
+        lastFrame = now;
+
+        update180(0);
+        update180(1);
+        update360(2);
+        update360(3);
+
+        sendPulses();
+    }
+}
+
+// ==================================================
+// SEND ALL SERVO PULSES (single frame)
+// ==================================================
+void sendPulses()
+{
+    for (int i = 0; i < 4; i++)
+    {
+        digitalWrite(servoPins[i], HIGH);
+        delayMicroseconds(pulse[i]);
+        digitalWrite(servoPins[i], LOW);
+    }
+}
+
+// ==================================================
+// 180° SERVOS (YOUR REAL CALIBRATION)
+// 0° = 950µs
+// 90° = 1950µs
+// ==================================================
+void moveServo180(int index, float angle)
+{
+    if (angle < 0) angle = 0;
+    if (angle > 90) angle = 90;   // IMPORTANT: based on your real system
+
+    targetAngle[index] = angle;
+}
+
+void update180(int index)
+{
+    float current = pulse[index];
+    float target = map(targetAngle[index], 0, 90, 950, 1950);
+
+    // smooth movement
+    if (abs(current - target) > 2)
+        pulse[index] += (target > current) ? 15 : -15;
+}
+
+// ==================================================
+// 360° CONTINUOUS SERVOS
+// ==================================================
+// 1500 = stop
+// >1500 forward
+// <1500 reverse
+void spinServo360(int index, int speed)
+{
+    speed = constrain(speed, -100, 100);
+    speed360[index - 2] = speed;
+
+    pulse[index] = 1500 + speed * 5;
+}
+
+void update360(int index)
+{
+    // nothing needed (direct mapping)
+}
+
+// ==================================================
+// OPTIONAL: timed spin helper
+// ==================================================
+void runServo360(int index, int speed, unsigned long ms)
+{
+    spinServo360(index, speed);
+
+    unsigned long start = millis();
+    while (millis() - start < ms)
+    {
+        unsigned long now = micros();
+
+        if (now - lastFrame >= 20000)
+        {
+            lastFrame = now;
+
+            update180(0);
+            update180(1);
+            update360(2);
+            update360(3);
+
+            sendPulses();
+        }
+    }
+
+    spinServo360(index, 0);
+}
